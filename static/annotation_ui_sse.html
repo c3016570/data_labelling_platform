@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+
+<html lang="en">
+    <head>
+        <meta charset="UTF-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+        <title>DataLabel - Live Annotation</title>
+        <link href = "https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,400;0,500;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+        <style>
+            :root{
+                --bg:    #0b0c0e;
+                --s1:    #13151a;
+                --s2:    #1a1d24;
+                --s3:    #22262f;
+                --border: rgba(255,255,255,0.06);
+                --border2:  rgba(255,255,255,0.11);
+                --text:  #dde1e8;
+                --muted: #5a6070;
+                --accent: #7cffc4;
+                --blue:  #5b8ef0;
+                --warn:  #f0a742;
+                --danger:   #e85555;
+                --success:   #3ecf7e;
+                --redis:    #e8432d;
+                --mono:  'DM Mono',  monospace;
+                --sans:  'Syne',  sans-serif;
+
+            }
+
+            *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+            html,body{height:100%;overflow:hidden}
+            body{
+                background:var(--bg);
+                color:var(--text);
+                font-family:var(--sans);
+                display:flex;
+                flex-direction:column;
+            }
+
+            /*noise overlay */
+
+            body::after{
+                content:'';
+                position:fixed;inset:0;
+                background-image:url("data:image/svg+xml, %3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise'baseFrequency='0.9'numOctaves='4'stitichTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+                pointer-events:none;z-index:999;opacity:.4;
+            }
+
+            /*--HEADER--*/
+            header{
+                display:flex;align-items:center;gap:1rem;
+                padding:.9rem 1.5rem;
+                border-bottom:1px solid var(--border);
+                background:var(--s1);
+                flex-shrink:0;
+                z-index:10;
+            }
+            .logo{font-size:1rem;font-weight:800;letter-spacing:-.5px;display:flex;align-items:center;gap:8px;margin-right:auto}
+            .logo-mark{
+                width:24px;height:24px;border-radius:6px;
+                background:var(--accent);
+                display:flex;align-items:center;justify-content:center;
+            }
+
+            .logo-mark svg{width:14px;height:14px}
+
+            .sse-badge{
+                display:flex;align-items:center;gap:6px;
+                font-family:var(--mono);font-size:11px;
+                padding:4px 10px; border-radius:5px;
+                border:1px solid var(--border2);
+                background:var(--s2);
+                color:var(--muted);
+                transition:all .3s;
+            }
+
+            .sse-badge.connected{border-color:rgba(124,255,196,.3);color:var(--accent);background:rgba(124,255,196,.06)}
+            .sse-badge.error{border-color:rgba(232,67,45,.3);color:var(--redis);background:rgba(232,67,45,.06)}
+            .sse-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+            .sse-badge.connected .sse-dot{animation:sse-pulse 1.8s ease-in-out infinite}
+            @keyframes sse-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+
+            .redis-pill{
+                display:flex;align-items:center;gap:5px;
+                font-family:var(--mono);font-size:10px;font-weight:500;
+                padding:3px 8px; border-radius:4px;
+                background:rgba(232,67,45,.1);
+                border:1px solid rgba(232,67,45,.25);
+                color:var(--redis);
+
+            }
+		    .hdr-input{
+				background:var(--s2);border:1px solid var(--border2);
+				border-radius:5px;color:var(--text);
+				font-family:var(--mono);font-size:11px;
+				padding:5px 9px; width:200px;outline:none;
+				transition:border-color .2s;
+			}
+            .hdr-input:focus{border-color:var(--accent)}
+
+            .btn-sm{
+                padding:5px 12px;border-radius:5px;
+                font-family:var(--sans);font-size:12px;font-weight:700;
+                cursor:pointer;border:1px solid var(--border2);
+                background:var(--s2);color:var(--muted);
+                transition:all .15s
+            }
+
+            .btn-sm:hover{color:var(--text);border-color:var(--border2)}
+            .btn-sm:active{transform:scale(.97)}
+
+            /*--STATS--*/
+
+            .stats-row{
+                display:flex;gap:1px;background:var(--border);
+                border-bottom:1px solid var(--border);
+                flex-shrink:0;
+            }
+
+            .stat{
+                flex:1;padding:.6rem 1.2rem;background:var(--s1);
+                display:flex;align-items:baseline;gap:7px;
+            }
+
+            .stat-n{
+                font-size:1.35rem;font-weight:800;
+                font-family:var(--mono);transition:all .35s;
+
+            }
+
+            .stat-1{
+                font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-weight:600}
+                .n-accent{color:var(--accent)}
+                .n-warn{color:var(--warn)}
+                .n-blue{color:var(--blue)}
+                .n-success{color:var(--success)}
+                .n-redis{color:var(--redis)}
+
+            /*--BODY--*/
+            .body-grid{
+                display:grid;
+                grid-template-columns:1fr 340px 260px;
+                flex:1;overflow:hidden;
+            }
+
+            /*--WORKSPACE--*/
+            .workspace{
+                overflow-y:auto;padding:1.2rem;
+                border-right:1px solid var(--border);
+                display:flex;flex-direction:column;gap:1rem;
+            }
+
+            .drop-zone{
+                border:1.5px dashed var(--border2);border-radius:10px;
+                padding:1.5rem;text-align:center;cursor:pointer;
+                transition:all .25s;background:var(--s1);position:relative;
+            }
+
+            .drop-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+            .drop-zone:hover, .drop-zone.drag{border-color:var(--accent);background:rgba(124,255,196,.04)}
+            .dz-icon{width:36px;height:36px;border:1px solid var(--border2);border-radius:8px;margin:0 auto .6 rem; display:flex;align-items:center;justify-content:center;font-size:16px}
+            .dz-title{font-size:13px;font-weight:700;margin-bottom:3px}
+            .dz-sub{font-size:11px;color:var(--muted);font-family:var(--mono)}
+
+            .sec-hdr{display:flex;align-items:center;justify-content:space-between}
+            .sec-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted)}
+            .cnt-badge{font-family:var(--mono);font-size:10px;background:var(--s2);border:1px solid var(--border2);border-radius:3px;padding:1px 6px;color:var(--muted)}
+
+            /* ── TASK CARDS ── */
+            .task-list{display:flex;flex-direction:column;gap:6px}
+            .task-card{
+                background:var(--s1);border:1px solid var(--border);
+                border-radius:8px;padding:.7rem .9rem;cursor:pointer;
+                transition:all .18s;
+                display:grid;grid-template-columns:42px 1fr auto;
+                align-items:center;gap:10px;
+                animation:slide-in .28s ease;
+            }
+            
+            @keyframes slide-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+            .task-card:hover{border-color:var(--border2);background:var(--s2)}
+            .task-card.sel{border-color:var(--accent);background:rgba(124,255,196,.04)}
+ 
+            .thumb{
+                width:42px;height:42px;border-radius:5px;
+                background:var(--s2);border:1px solid var(--border);
+                display:flex;align-items:center;justify-content:center;
+                font-size:18px;overflow:hidden;flex-shrink:0;
+            }
+            .thumb img{width:100%;height:100%;object-fit:cover}
+ 
+            .t-name{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;margin-bottom:2px}
+            .t-meta{font-family:var(--mono);font-size:10px;color:var(--muted)}
+ 
+            .pill{
+                font-size:9px;font-weight:700;text-transform:uppercase;
+                letter-spacing:.5px;padding:2px 7px;border-radius:3px;white-space:nowrap;
+            }
+            .p-pending {background:rgba(240,167,66,.12);color:var(--warn);border:1px solid rgba(240,167,66,.25)}
+            .p-running {background:rgba(124,255,196,.08);color:var(--accent);border:1px solid rgba(124,255,196,.25);animation:blink 1s infinite}
+            .p-auto    {background:rgba(91,142,240,.12);color:var(--blue);border:1px solid rgba(91,142,240,.25)}
+            .p-reviewed{background:rgba(62,207,126,.12);color:var(--success);border:1px solid rgba(62,207,126,.25)}
+            .p-dedup   {background:rgba(232,67,45,.1);color:var(--redis);border:1px solid rgba(232,67,45,.25)}
+            @keyframes blink{0%,100%{opacity:1}50%{opacity:.5}}
+ 
+            /* ── PANEL ── */
+            .panel{overflow-y:auto;padding:1.2rem;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:1rem}
+            .panel-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:12px;text-align:center}
+            .panel-empty-icon{font-size:1.8rem;opacity:.25}
+ 
+            .preview-box{
+                background:var(--s1);border:1px solid var(--border);
+                border-radius:8px;overflow:hidden;aspect-ratio:4/3;
+                display:flex;align-items:center;justify-content:center;
+            }
+            .preview-box img{width:100%;height:100%;object-fit:contain}
+            .preview-ph{font-size:2.5rem;opacity:.18}
+ 
+            .block{background:var(--s1);border:1px solid var(--border2);border-radius:8px;overflow:hidden}
+            .block-hdr{
+                padding:.5rem .9rem;border-bottom:1px solid var(--border);
+                font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
+                color:var(--muted);display:flex;align-items:center;gap:6px;
+            }
+            .tag-ai  {background:rgba(91,142,240,.15);color:#7fa8f5;border:1px solid rgba(91,142,240,.3);font-size:8px;padding:1px 5px;border-radius:3px;letter-spacing:.5px}
+            .tag-redis{background:rgba(232,67,45,.12);color:var(--redis);border:1px solid rgba(232,67,45,.28);font-size:8px;padding:1px 5px;border-radius:3px;letter-spacing:.5px}
+            .tag-minio{background:rgba(255,107,53,.1);color:#ff6b35;border:1px solid rgba(255,107,53,.28);font-size:8px;padding:1px 5px;border-radius:3px;letter-spacing:.5px}
+
+            .block-body{padding:.9rem}
+ 
+            .ai-label{font-size:1.3rem;font-weight:800;color:var(--accent);margin-bottom:.5rem}
+            .conf-row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:4px}
+            .conf-track{height:3px;background:var(--s2);border-radius:2px;overflow:hidden}
+            .conf-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .6s cubic-bezier(.34,1.56,.64,1);width:0%}
+ 
+            .cache-row{
+                display:flex;align-items:center;justify-content:space-between;
+                font-family:var(--mono);font-size:10px;padding:.4rem 0;
+                border-bottom:1px solid var(--border);
+            }
+            .cache-row:last-child{border-bottom:none}
+            .cache-key{color:var(--muted)}
+            .cache-val{color:var(--accent)}
+            .cache-val.redis-val{color:var(--redis)}
+ 
+            .form-body{padding:.9rem;display:flex;flex-direction:column;gap:.75rem}
+            .form-lbl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:3px}
+            .form-input{
+                width:100%;background:var(--bg);border:1px solid var(--border2);
+                border-radius:5px;color:var(--text);font-family:var(--mono);
+                font-size:12px;padding:7px 10px;outline:none;transition:border-color .2s;
+            }
+            .form-input:focus{border-color:var(--accent)}
+ 
+            .quick-labels{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+            .ql{
+                font-family:var(--mono);font-size:10px;padding:3px 8px;
+                border-radius:3px;border:1px solid var(--border2);
+                background:var(--s2);color:var(--muted);cursor:pointer;transition:all .12s;
+            }
+            .ql:hover{border-color:var(--accent);color:var(--accent);background:rgba(124,255,196,.05)}
+ 
+        .btn-primary{
+            width:100%;padding:8px;border-radius:6px;
+            font-family:var(--sans);font-size:12px;font-weight:700;
+            cursor:pointer;border:none;background:var(--accent);color:#0b0c0e;
+            transition:all .15s;display:flex;align-items:center;justify-content:center;gap:5px;
+        }
+        .btn-primary:hover:not(:disabled){background:#5bfaae}
+        .btn-primary:active{transform:scale(.97)}
+        .btn-primary:disabled{opacity:.4;cursor:not-allowed}
+        .btn-ghost{
+            width:100%;padding:7px;border-radius:6px;
+            font-family:var(--sans);font-size:11px;font-weight:600;
+            cursor:pointer;border:1px solid var(--border2);background:var(--s2);color:var(--muted);
+            transition:all .15s;
+        }
+        .btn-ghost:hover{color:var(--text)}
+ 
+        /* ── EVENT LOG ── */
+        .event-log{
+            overflow-y:auto;padding:1rem;display:flex;flex-direction:column;gap:.5rem;
+        }
+        .log-hdr{
+            display:flex;align-items:center;justify-content:space-between;
+            flex-shrink:0;padding:.6rem 1rem;
+            border-bottom:1px solid var(--border);background:var(--s1);
+        }
+        .log-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+        .log-clear{font-family:var(--mono);font-size:10px;color:var(--muted);cursor:pointer;transition:color .15s}
+        .log-clear:hover{color:var(--text)}
+ 
+        .log-panel{display:flex;flex-direction:column;overflow:hidden;border-left:1px solid var(--border)}
+ 
+        .log-entry{
+            padding:.45rem .7rem;border-radius:5px;
+            font-family:var(--mono);font-size:10px;line-height:1.5;
+            animation:log-in .2s ease;background:var(--s1);border:1px solid var(--border);
+        }
+        @keyframes log-in{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:translateX(0)}}
+        .log-time{color:var(--muted);margin-right:6px}
+        .log-sse  {color:var(--accent)}
+        .log-redis{color:var(--redis)}
+        .log-info {color:var(--blue)}
+        .log-warn {color:var(--warn)}
+        .log-ok   {color:var(--success)}
+        .log-err  {color:var(--danger)}
+        .log-dedup{color:var(--redis)}
+ 
+        .log-empty{padding:2rem;text-align:center;color:var(--muted);font-family:var(--mono);font-size:11px}
+ 
+        .spinner{width:12px;height:12px;border:1.5px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .65s linear infinite;display:inline-block}
+        @keyframes spin{to{transform:rotate(360deg)}}
+ 
+        /* toast */
+        #toasts{position:fixed;bottom:1.2rem;right:1.2rem;z-index:9999;display:flex;flex-direction:column;gap:6px}
+        .toast{
+            padding:8px 14px;border-radius:7px;font-size:12px;font-weight:600;
+            animation:toast-in .25s ease;max-width:280px;
+        }
+        @keyframes toast-in{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
+        .t-ok  {background:rgba(62,207,126,.14);border:1px solid rgba(62,207,126,.35);color:var(--success)}
+        .t-err {background:rgba(232,85,85,.14);border:1px solid rgba(232,85,85,.35);color:var(--danger)}
+        .t-info{background:rgba(124,255,196,.09);border:1px solid rgba(124,255,196,.28);color:var(--accent)}
+        .t-redis{background:rgba(232,67,45,.1);border:1px solid rgba(232,67,45,.28);color:var(--redis)}
+ 
+        ::-webkit-scrollbar{width:3px}
+        ::-webkit-scrollbar-track{background:transparent}
+        ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+
+        </style>
+    </head>
+
+    <body>
+ 
+    <!-- HEADER -->
+    <header>
+    <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="1" y="1" width="5" height="5" rx="1.5" fill="#0b0c0e"/>
+        <rect x="8" y="1" width="5" height="5" rx="1.5" fill="#0b0c0e"/>
+        <rect x="1" y="8" width="5" height="5" rx="1.5" fill="#0b0c0e"/>
+        <rect x="8" y="8" width="5" height="5" rx="1.5" fill="#0b0c0e" opacity=".4"/>
+      </svg>
+    </div>
+    DataLabel
+    </div>
+ 
+    <div class="redis-pill">
+        <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="#e8432d"/></svg>
+        Redis SSE
+    </div>
+ 
+    <div class="redis-pill" style="background:rgba(255,60,0,.08);border-color:rgba(255,60,0,.25);color:#ff6b35;">
+    <svg width="8" height="8" viewBox="0 0 8 8"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="#ff6b35"/></svg>
+    MinIO storage
+
+    <div id="sse-badge" class="sse-badge">
+        <div class="sse-dot"></div>
+        <span id="sse-label">Disconnected</span>
+    </div>
+ 
+    <input class="hdr-input" id="api-url" value="http://127.0.0.1:5001" placeholder="http://127.0.0.1:5001"/>
+    <button class="btn-sm" onclick="connect()">Connect</button>
+    <button class="btn-sm" onclick="disconnect()">Disconnect</button>
+    </header>
+ 
+<!-- STATS -->
+<div class="stats-row">
+  <div class="stat"><span class="stat-n n-accent" id="s-total">0</span><span class="stat-l">Tasks</span></div>
+  <div class="stat"><span class="stat-n n-warn"   id="s-pend">0</span><span class="stat-l">Pending</span></div>
+  <div class="stat"><span class="stat-n n-blue"   id="s-auto">0</span><span class="stat-l">AI labeled</span></div>
+  <div class="stat"><span class="stat-n n-success" id="s-rev">0</span><span class="stat-l">Reviewed</span></div>
+  <div class="stat"><span class="stat-n n-redis"  id="s-dedup">0</span><span class="stat-l">Deduped</span></div>
+  <div class="stat"><span class="stat-n n-accent" id="s-events">0</span><span class="stat-l">SSE events</span></div>
+</div>
+ 
+<!-- BODY -->
+<div class="body-grid">
+ 
+  <!-- WORKSPACE -->
+  <div class="workspace">
+    <div class="drop-zone" id="dz">
+      <input type="file" id="file-input" accept="image/*,text/*" multiple onchange="upload(this.files)"/>
+      <div class="dz-icon">+</div>
+      <div class="dz-title">Upload files</div>
+      <div class="dz-sub">images · text · drag &amp; drop</div>
+    </div>
+ 
+    <div class="sec-hdr">
+      <span class="sec-title">Task queue</span>
+      <span class="cnt-badge" id="task-cnt">0</span>
+    </div>
+    <div class="task-list" id="task-list">
+      <div style="text-align:center;padding:1.5rem;color:var(--muted);font-size:12px">No tasks yet</div>
+    </div>
+  </div>
+ 
+  <!-- ANNOTATION PANEL -->
+  <div class="panel" id="panel">
+    <div class="panel-empty">
+      <div class="panel-empty-icon">&#9654;</div>
+      <div>Select a task to annotate</div>
+    </div>
+  </div>
+ 
+  <!-- EVENT LOG -->
+  <div class="log-panel">
+    <div class="log-hdr">
+      <div class="log-title">
+        <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="#e8432d"/></svg>
+        Redis / SSE live log
+      </div>
+      <span class="log-clear" onclick="clearLog()">clear</span>
+    </div>
+    <div class="event-log" id="event-log">
+      <div class="log-empty">Waiting for events...</div>
+    </div>
+  </div>
+ 
+</div>
+ 
+<div id="toasts"></div>
+ 
+<script>
+// ── STATE ──────────────────────────────────────────────────────
+let tasks = [];
+let selectedId = null;
+let evtSource = null;
+let sseEventCount = 0;
+let dedupCount = 0;
+ 
+const API = () => document.getElementById('api-url').value.replace(/\/$/,'');
+ 
+// ── SSE CONNECTION ─────────────────────────────────────────────
+function connect() {
+  disconnect();
+  const url = API() + '/events';
+  logEntry('info', `Connecting SSE → ${url}`);
+  try {
+    evtSource = new EventSource(url);
+ 
+    evtSource.onopen = () => {
+      setSseStatus('connected', 'Live via Redis pub/sub');
+      logEntry('sse', 'SSE channel open — subscribed to task_updates');
+      toast('SSE connected — Redis pub/sub active', 'info');
+      loadTasks();
+    };
+ 
+    evtSource.onmessage = (e) => {
+      sseEventCount++;
+      document.getElementById('s-events').textContent = sseEventCount;
+      try {
+        const data = JSON.parse(e.data);
+        logEntry('sse', `event received — task #${data.task_id} → ${data.status} | label: "${data.label}" | conf: ${data.confidence ? Math.round(data.confidence*100)+'%' : 'n/a'}`);
+        handleSseEvent(data);
+      } catch(err) {
+        logEntry('err', 'Malformed SSE payload: ' + e.data);
+      }
+    };
+ 
+    evtSource.onerror = () => {
+      setSseStatus('error', 'SSE error — retrying');
+      logEntry('err', 'SSE connection lost — browser will retry');
+      // Demo mode auto-fallback
+      setTimeout(startDemoMode, 1200);
+    };
+ 
+  } catch(e) {
+    setSseStatus('error', 'Could not open SSE');
+    logEntry('err', 'EventSource failed: ' + e.message);
+    startDemoMode();
+  }
+}
+ 
+function disconnect() {
+  if (evtSource) { evtSource.close(); evtSource = null; }
+  setSseStatus('', 'Disconnected');
+  logEntry('warn', 'SSE disconnected');
+}
+ 
+function setSseStatus(cls, label) {
+  const b = document.getElementById('sse-badge');
+  b.className = 'sse-badge' + (cls ? ' ' + cls : '');
+  document.getElementById('sse-label').textContent = label;
+}
+ 
+// ── SSE EVENT HANDLER ──────────────────────────────────────────
+function handleSseEvent(data) {
+  const t = tasks.find(t => t.id === data.task_id);
+  if (!t) {
+    // unknown task — add it
+    tasks.unshift({ id: data.task_id, name: `task-${data.task_id}`, status: data.status, label: data.label, confidence: data.confidence });
+    logEntry('redis', `cache WRITE → task:${data.task_id} (TTL 300s)`);
+  } else {
+    t.status = data.status;
+    t.label = data.label;
+    t.confidence = data.confidence;
+    logEntry('redis', `cache HIT update → task:${data.task_id}`);
+  }
+  updateStats();
+  renderList();
+  if (selectedId === data.task_id) renderPanel(tasks.find(t => t.id === data.task_id));
+  if (data.status === 'auto_labeled') toast(`AI labeled #${data.task_id}: ${data.label}`, 'ok');
+}
+ 
+// ── LOAD TASKS ─────────────────────────────────────────────────
+async function loadTasks() {
+  try {
+    logEntry('info', `GET ${API()}/tasks`);
+    const r = await fetch(API() + '/tasks');
+    const data = await r.json();
+    if (Array.isArray(data)) {
+      // preserve previews
+      data.forEach(d => { const ex = tasks.find(t=>t.id===d.id); if(ex) d.preview=ex.preview; });
+      tasks = data;
+      updateStats(); renderList();
+      logEntry('ok', `Loaded ${tasks.length} tasks from PostgreSQL`);
+    }
+  } catch(e) {
+    logEntry('warn', 'API unreachable — running in demo mode');
+  }
+}
+ 
+// ── UPLOAD ────────────────────────────────────────────────────
+async function upload(files) {
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    logEntry('info', `POST /tasks — uploading "${file.name}" (${(file.size/1024).toFixed(1)} KB)`);
+    try {
+      const r = await fetch(API()+'/tasks', {method:'POST',body:fd});
+      const data = await r.json();
+      if (data.deduplicated) {
+        dedupCount++;
+        document.getElementById('s-dedup').textContent = dedupCount;
+        logEntry('dedup', `DEDUP HIT → file already exists as task #${data.task_id} (Redis dedup key matched)`);
+        toast(`Duplicate detected — reusing task #${data.task_id}`, 'redis');
+        continue;
+      }
+      const task = { id: data.task_id, name: file.name, status: 'pending', label: null, confidence: null,
+                     preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
+      tasks.unshift(task);
+      logEntry('ok', `Task #${data.task_id} created —  file stored in MinIO, job queued in Redis → Celery`);
+      logEntry('redis', `SETEX dedup:${data._hash||'<md5>'} 86400 ${data.task_id}`);
+      updateStats(); renderList();
+      toast(`Uploaded — Celery job queued`, 'ok');
+    } catch(e) {
+      // demo fallback
+      const task = { id: Date.now(), name: file.name, status: 'pending', label: null, confidence: null,file_url: null, file_ref: null,
+                     preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null, _mock: true };
+      tasks.unshift(task);
+      logEntry('warn', `Demo mode — simulating MinIO upload + pipeline for "${file.name}"`);
+      updateStats(); renderList();
+      mockPipeline(task.id);
+    }
+  }
+  document.getElementById('file-input').value = '';
+}
+ 
+// ── DEMO / MOCK PIPELINE ───────────────────────────────────────
+const mockLabels = ['tabby cat','golden retriever','red apple','oak tree','coffee mug','city skyline','mountain range','ocean wave','black bear','sports car'];
+ 
+function startDemoMode() {
+  setSseStatus('', 'Demo mode (no backend)');
+  logEntry('warn', 'Running in demo mode — SSE events simulated locally');
+}
+ 
+function mockPipeline(id) {
+  const t = tasks.find(t=>t.id===id); if(!t) return;
+  setTimeout(() => {
+    t.status = 'running';
+    t.file_ref = `${id}-${t.name.replace(/\s+/g,'-')}`;
+    renderList();
+    logEntry('info', `[demo] MinIO PUT labeling-data/${id}.jpg → ok`);
+    logEntry('redis', `PUBLISH task_updates → task #${id} status=running`);
+    if (selectedId===id) renderPanel(t);
+  }, 400);
+  setTimeout(() => {
+    t.status = 'auto_labeled';
+    t.label = mockLabels[Math.floor(Math.random()*mockLabels.length)];
+    t.confidence = .68 + Math.random()*.30;
+    sseEventCount++;
+    document.getElementById('s-events').textContent = sseEventCount;
+    logEntry('sse', `[simulated] event → task #${id} auto_labeled | label: "${t.label}" | conf: ${Math.round(t.confidence*100)}%`);
+    logEntry('redis', `SETEX task:${id} 300 {status,label,confidence} (cache write)`);
+    logEntry('redis', `PUBLISH task_updates → task #${id} (SSE broadcast)`);
+    updateStats(); renderList();
+    if (selectedId===id) renderPanel(t);
+    toast(`AI labeled: ${t.label}`, 'ok');
+  }, 2500 + Math.random()*3000);
+}
+ 
+// ── HUMAN LABEL ────────────────────────────────────────────────
+async function saveLabel() {
+  const t = tasks.find(t=>t.id===selectedId); if(!t) return;
+  const label = document.getElementById('label-input').value.trim();
+  if (!label) { toast('Enter a label', 'err'); return; }
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Saving...';
+ 
+  if (t._mock) {
+    setTimeout(() => {
+      t.label = label; t.status = 'human_reviewed';
+      logEntry('ok', `Human label saved → task #${t.id}: "${label}"`);
+      logEntry('redis', `SETEX task:${t.id} 300 {status:human_reviewed, label:"${label}"}`);
+      updateStats(); renderList(); renderPanel(t);
+      toast('Label saved', 'ok');
+      btn.disabled = false; btn.innerHTML = 'Save annotation';
+    }, 500);
+    return;
+  }
+  try {
+    logEntry('info', `PUT /tasks/${selectedId}/label → "${label}"`);
+    const r = await fetch(API()+'/tasks/'+selectedId+'/label', {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({label})
+    });
+    t.label = label; t.status = 'human_reviewed';
+    logEntry('ok', `Saved — PostgreSQL updated, Redis cache invalidated`);
+    logEntry('redis', `DEL task:${selectedId} (cache bust)`);
+    updateStats(); renderList(); renderPanel(t);
+    toast('Label saved', 'ok');
+  } catch(e) { toast('Save failed', 'err'); logEntry('err', 'PUT failed: '+e.message); }
+  finally { btn.disabled=false; btn.innerHTML='Save annotation'; }
+}
+ 
+function acceptAI() {
+  const t = tasks.find(t=>t.id===selectedId);
+  if (t?.label) { document.getElementById('label-input').value = t.label; saveLabel(); }
+}
+ 
+// ── RENDER LIST ────────────────────────────────────────────────
+function renderList() {
+  const el = document.getElementById('task-list');
+  document.getElementById('task-cnt').textContent = tasks.length;
+  if (!tasks.length) { el.innerHTML = '<div style="text-align:center;padding:1.5rem;color:var(--muted);font-size:12px">No tasks yet</div>'; return; }
+  el.innerHTML = tasks.map(t => {
+    const thumb = t.preview ? `<div class="thumb"><img src="${t.preview}"/></div>` : `<div class="thumb">${icon(t.name)}</div>`;
+    const meta = t.label ? `${esc(t.label)}${t.confidence ? ' · '+Math.round(t.confidence*100)+'%' : ''}` : 'Awaiting AI...';
+    return `<div class="task-card ${selectedId===t.id?'sel':''}" onclick="select(${t.id})">
+      ${thumb}
+      <div><div class="t-name">${esc(t.name)}</div><div class="t-meta">#${t.id} · ${esc(meta)}</div></div>
+      ${pill(t)}
+    </div>`;
+  }).join('');
+}
+ 
+function pill(t) {
+  if (t._dedup) return `<span class="pill p-dedup">Dedup</span>`;
+  const m = {pending:['p-pending','Pending'],running:['p-running','Labeling'],auto_labeled:['p-auto','AI labeled'],human_reviewed:['p-reviewed','Reviewed']};
+  const [c,l] = m[t.status]||['p-pending',t.status];
+  return `<span class="pill ${c}">${l}</span>`;
+}
+ 
+// ── SELECT ─────────────────────────────────────────────────────
+function select(id) {
+  selectedId = id; renderList();
+  const t = tasks.find(t=>t.id===id);
+  if (t) renderPanel(t);
+}
+ 
+// ── RENDER PANEL ───────────────────────────────────────────────
+function renderPanel(t) {
+  const p = document.getElementById('panel');
+  const preview = t.preview
+    ? `<div class="preview-box"><img src="${t.preview}" alt=""/></div>`
+    : `<div class="preview-box"><div class="preview-ph">${icon(t.name)}</div></div>`;
+ 
+  const aiBlock = (t.label && t.status !== 'pending') ? `
+    <div class="block">
+      <div class="block-hdr"><span class="tag-ai">AI</span> Auto-label result</div>
+      <div class="block-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem">
+          <span class="ai-label">${esc(t.label)}</span>${pill(t)}
+        </div>
+        ${t.confidence != null ? `
+        <div class="conf-row"><span>Confidence</span><span>${Math.round(t.confidence*100)}%</span></div>
+        <div class="conf-track"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>` : ''}
+      </div>
+    </div>` : (t.status==='pending'||t.status==='running') ? `
+    <div class="block">
+      <div class="block-hdr"><span class="tag-ai">AI</span> Processing</div>
+      <div class="block-body" style="display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px">
+        <span class="spinner"></span> Celery worker running inference...
+      </div>
+    </div>` : '';
+
+  const minioUrl = t.file_url
+    ? `<a href="${t.file_url}" target="_blank" style="color:#ff6b35;font-family:var(--mono);font-size:10px;word-break:break-all;text-decoration:none;border-bottom:1px dashed rgba(255,107,53,.4)">${t.file_url.replace(/\?.*$/,'').replace(/^https?:\/\/[^/]+/,'')}<span style="opacity:.5">?presigned</span></a>`
+    : `<span style="color:var(--muted);font-family:var(--mono);font-size:10px">available after upload</span>`;
+
+ 
+  const redisBlock = `
+    <div class="block">
+      <div class="block-hdr">
+        <span class="tag-minio">MinIO</span> Storage
+      </div>
+      <div class="block-body" style="padding:.7rem .9rem">
+        <div class="cache-row"><span class="cache-key">bucket</span><span class="cache-val" style="color:#ff6b35">labeling-data</span></div>
+        <div class="cache-row"><span class="cache-key">object</span><span class="cache-val" style="color:#ff6b35;font-size:9px">${t.file_ref ? esc(t.file_ref) : 'pending...'}</span></div>
+        <div class="cache-row"><span class="cache-key">console</span><span class="cache-val"><a href="http://localhost:9001" target="_blank" style="color:#ff6b35;text-decoration:none">localhost:9001</a></span></div>
+        <div class="cache-row" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <span class="cache-key">presigned url</span>
+          ${minioUrl}
+        </div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="block-hdr"><span class="tag-redis">Redis</span> Cache info</div>
+      <div class="block-body" style="padding:.7rem .9rem">
+        <div class="cache-row"><span class="cache-key">key</span><span class="cache-val redis-val">task:${t.id}</span></div>
+        <div class="cache-row"><span class="cache-key">ttl</span><span class="cache-val">300s</span></div>
+        <div class="cache-row"><span class="cache-key">channel</span><span class="cache-val redis-val">task_updates</span></div>
+        <div class="cache-row"><span class="cache-key">dedup key</span><span class="cache-val redis-val">dedup:&lt;md5&gt;</span></div>
+        <div class="cache-row"><span class="cache-key">status</span><span class="cache-val">${t.status}</span></div>
+      </div>
+    </div>`;
+ 
+  const quickLabels = ['cat','dog','car','person','building','food','nature','text','invoice','diagram']
+    .map(l=>`<span class="ql" onclick="setLabel('${l}')">${l}</span>`).join('');
+ 
+  p.innerHTML = `
+    ${preview}
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <span style="font-size:11px;font-weight:700">${esc(t.name)}</span>
+      <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">#${t.id}</span>
+    </div>
+    ${aiBlock}
+    ${redisBlock}
+    <div class="block">
+      <div class="block-hdr">Human annotation</div>
+      <div class="form-body">
+        <div>
+          <div class="form-lbl">Label</div>
+          <input class="form-input" id="label-input" type="text"
+            value="${esc(t.label||'')}" placeholder="e.g. tabby cat, invoice..."
+            onkeydown="if(event.key==='Enter')saveLabel()"/>
+        </div>
+        <div>
+          <div class="form-lbl">Quick labels</div>
+          <div class="quick-labels">${quickLabels}</div>
+        </div>
+        <button class="btn-primary" id="save-btn" onclick="saveLabel()">Save annotation</button>
+        ${t.status==='auto_labeled'?`<button class="btn-ghost" onclick="acceptAI()">Accept AI label</button>`:''}
+      </div>
+    </div>`;
+ 
+  // animate confidence bar
+  setTimeout(()=>{
+    const f = document.getElementById('conf-fill');
+    if (f && t.confidence) f.style.width = Math.round(t.confidence*100)+'%';
+  }, 60);
+}
+ 
+// ── LOG ────────────────────────────────────────────────────────
+function logEntry(type, msg) {
+  const el = document.getElementById('event-log');
+  const empty = el.querySelector('.log-empty');
+  if (empty) empty.remove();
+ 
+  const now = new Date();
+  const ts = now.toTimeString().slice(0,8) + '.' + String(now.getMilliseconds()).padStart(3,'0');
+  const cls = {sse:'log-sse',redis:'log-redis',info:'log-info',warn:'log-warn',ok:'log-ok',err:'log-err',dedup:'log-dedup'}[type]||'log-info';
+  const prefix = {sse:'SSE  ',redis:'REDIS',info:'INFO ',warn:'WARN ',ok:'OK   ',err:'ERR  ',dedup:'DEDUP'}[type]||'INFO ';
+ 
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML = `<span class="log-time">${ts}</span><span class="${cls}">[${prefix}]</span> ${esc(msg)}`;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+ 
+  // keep max 120 entries
+  const entries = el.querySelectorAll('.log-entry');
+  if (entries.length > 120) entries[0].remove();
+}
+ 
+function clearLog() {
+  document.getElementById('event-log').innerHTML = '<div class="log-empty">Waiting for events...</div>';
+}
+ 
+// ── STATS ──────────────────────────────────────────────────────
+function updateStats() {
+  document.getElementById('s-total').textContent = tasks.length;
+  document.getElementById('s-pend').textContent  = tasks.filter(t=>t.status==='pending'||t.status==='running').length;
+  document.getElementById('s-auto').textContent  = tasks.filter(t=>t.status==='auto_labeled').length;
+  document.getElementById('s-rev').textContent   = tasks.filter(t=>t.status==='human_reviewed').length;
+}
+ 
+// ── DRAG DROP ──────────────────────────────────────────────────
+const dz = document.getElementById('dz');
+dz.addEventListener('dragover', e=>{e.preventDefault();dz.classList.add('drag')});
+dz.addEventListener('dragleave', ()=>dz.classList.remove('drag'));
+dz.addEventListener('drop', e=>{e.preventDefault();dz.classList.remove('drag');upload(e.dataTransfer.files)});
+ 
+// ── TOAST ──────────────────────────────────────────────────────
+function toast(msg, type='info') {
+  const c = document.getElementById('toasts');
+  const el = document.createElement('div');
+  const cls = {ok:'t-ok',err:'t-err',info:'t-info',redis:'t-redis'}[type]||'t-info';
+  el.className = `toast ${cls}`; el.textContent = msg; c.appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),300)},3000);
+}
+ 
+// ── UTILS ──────────────────────────────────────────────────────
+function esc(s){ return s ? String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') : ''; }
+function icon(n){ return /\.(jpg|jpeg|png|gif|webp)$/i.test(n)?'&#128247;':/\.(txt|csv|json)$/i.test(n)?'&#128196;':'&#128190;'; }
+function setLabel(v){ const i=document.getElementById('label-input'); if(i) i.value=v; }
+ 
+// ── BOOT ──────────────────────────────────────────────────────
+logEntry('info', 'DataLabel UI ready — click Connect to open SSE channel');
+logEntry('redis', 'Pub/sub channel: task_updates | Cache prefix: task: | Dedup prefix: dedup:');
+logEntry('info', 'Storage: MinIO → bucket: labeling-data | console: http://localhost:9001');
+updateStats();
+    </script>
+    </body>
+</html>

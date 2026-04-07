@@ -1,0 +1,54 @@
+version: '3.8'
+services:
+  redis:
+    image: redis:alpine
+    ports: ["6379:6379"]
+    volumes: 
+      - redis_data:/data
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: labeling
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+    ports: ["5432:5432"]
+    volumes: 
+      - postgres_data:/var/lib/postgresql/data
+
+  minio:
+   image: minio/minio
+   ports:
+    - "9000:9000"   # S3 API
+    - "9001:9001"   # MinIO web console
+   environment:
+    MINIO_ROOT_USER: minioadmin
+    MINIO_ROOT_PASSW0RD: minioadmin123
+   volumes:
+    - minio_data:/data
+   command: server /data --console-address ":9001"
+   healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+  
+  flask:
+    build: .
+    ports: ["5001:5001"]
+    depends_on: [redis, postgres]
+    environment:
+      DATABASE_URL: postgresql://admin:secret@postgres/labeling
+      CELERY_BROKER: redis://redis:6379/0
+
+  worker:
+    build: .
+    command: celery -A workers.label_tasks worker --loglevel=info --concurrency=2
+    depends_on: 
+     - redis 
+     - postgres
+
+volumes:
+  redis_data:
+  postgres_data:
+  minio_data:

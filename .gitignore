@@ -1,0 +1,6 @@
+
+.env
+models_cache/
+*.db
+__pycache__/
+*.pyc
